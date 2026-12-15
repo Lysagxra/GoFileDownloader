@@ -157,7 +157,8 @@ def setup_parser(
             "password",
             nargs="?",
             type=str,
-            help="The password for the download.",
+            help="The password for the download "
+            "(or set GOFILE_PASSWORD, which other users can't see).",
         )
 
     add_common_arguments(parser)

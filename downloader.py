@@ -27,7 +27,7 @@ from src.config import (
     parse_arguments,
 )
 from src.download_utils import save_file_with_progress
-from src.file_utils import create_download_directory
+from src.file_utils import create_download_directory, is_within, sanitize_name
 from src.general_utils import clear_terminal
 from src.gofile_utils import (
     check_response_status,
@@ -61,15 +61,21 @@ class Downloader:
         """Initialize the downloader with the given parameters."""
         self.url = url
         self.live_manager = live_manager
-        self.password = args.password if "password" in args else None
+        # Prefer the GOFILE_PASSWORD environment variable: a password given on the
+        # command line is visible to other users on the machine via `ps`.
+        self.password = (
+            os.environ.get("GOFILE_PASSWORD")
+            or (args.password if "password" in args else None)
+        )
         self.max_workers = MAX_WORKERS
         self.token = get_account_token()
 
+        # Resolve now: a relative --custom-path would point elsewhere after the chdir below
         self.download_path = (
             Path(args.custom_path)
             if args.custom_path is not None
             else DEFAULT_DOWNLOAD_PATH
-        )
+        ).resolve()
         self.download_path.mkdir(parents=True, exist_ok=True)
         os.chdir(self.download_path)
 
@@ -78,6 +84,14 @@ class Downloader:
         filename = file_info["filename"]
         final_path = Path(file_info["download_path"]) / filename
         download_link = file_info["download_link"]
+
+        # Never write outside the download folder, whatever the API returned
+        if not is_within(final_path, self.download_path):
+            self.live_manager.update_log(
+                event="Refused download",
+                details=f"{filename} would be saved outside the download folder.",
+            )
+            return
 
         # Skip file if it already exists and is not empty
         if Path(final_path).exists():
@@ -119,8 +133,10 @@ class Downloader:
         include_auth: bool = False,
     ) -> dict:
         """Prepare the HTTP headers for the request."""
-        # Base headers common for all requests
-        headers = EXTENDED_HEADERS
+        # Base headers common for all requests. Copy them: this runs in several
+        # threads, and editing the shared dict leaked the auth headers into every
+        # later request.
+        headers = dict(EXTENDED_HEADERS)
 
         # Add authentication headers if required
         if include_auth:
@@ -152,7 +168,7 @@ class Downloader:
             files_info.append(
                 {
                     "download_path": str(Path.cwd()),
-                    "filename": data["name"],
+                    "filename": sanitize_name(data["name"]),
                     "download_link": data["link"],
                 },
             )
@@ -184,8 +200,9 @@ class Downloader:
 
         # Handle folder
         if data["type"] == "folder":
-            create_download_directory(data["name"])
-            os.chdir(data["name"])
+            folder_name = sanitize_name(data["name"])
+            create_download_directory(folder_name)
+            os.chdir(folder_name)
 
             for child_id in data["children"]:
                 child = data["children"][child_id]
