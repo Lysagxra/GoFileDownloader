@@ -47,16 +47,18 @@ def sanitize_name(name: str) -> str:
     "../../.local/bin/ls" or "/home/user/.bashrc" would be written outside the download
     folder.
     """
-    # Drop control and invisible formatting characters (e.g. right-to-left override)
-    name = "".join(c for c in name if unicodedata.category(c) not in ("Cc", "Cf"))
-    # Path separators can never be part of a single component
+    # Normalize the name to prevent hidden characters and path traversal through separators.
+    name = "".join(char for char in name if unicodedata.category(c) not in ("Cc", "Cf"))
     name = re.sub(r"[/\\]", "_", name).strip()
+
     if name in ("", ".", ".."):
         name = "_"
+
     # Keep within common filesystem limits without splitting a UTF-8 character
     encoded = name.encode("utf-8")
     if len(encoded) > MAX_NAME_BYTES:
         name = encoded[:MAX_NAME_BYTES].decode("utf-8", errors="ignore")
+
     return name
 
 
