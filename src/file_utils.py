@@ -4,9 +4,13 @@ It includes methods to read the contents of a file and to write content to a fil
 optional support for clearing the file.
 """
 
+import re
+import unicodedata
 from pathlib import Path
 
 from .config import SESSION_LOG
+
+MAX_NAME_BYTES = 255
 
 
 def read_file(filename: str) -> list[str]:
@@ -34,3 +38,30 @@ def create_download_directory(directory_name: str) -> None:
     """Create a directory for saving files if it does not already exist."""
     filepath = Path.cwd() / Path(directory_name)
     filepath.mkdir(parents=True, exist_ok=True)
+
+
+def sanitize_name(name: str) -> str:
+    """Turn a file or folder name from the GoFile API into one safe path component.
+
+    The API's names are chosen by whoever uploaded the content. Without this, a name like
+    "../../.local/bin/ls" or "/home/user/.bashrc" would be written outside the download
+    folder.
+    """
+    # Normalize the name to prevent hidden characters and path traversal through separators.
+    name = "".join(char for char in name if unicodedata.category(char) not in ("Cc", "Cf"))
+    name = re.sub(r"[/\\]", "_", name).strip()
+
+    if name in ("", ".", ".."):
+        name = "_"
+
+    # Keep within common filesystem limits without splitting a UTF-8 character
+    encoded = name.encode("utf-8")
+    if len(encoded) > MAX_NAME_BYTES:
+        name = encoded[:MAX_NAME_BYTES].decode("utf-8", errors="ignore")
+
+    return name
+
+
+def is_within(path: Path, root: Path) -> bool:
+    """Return True if path resolves to a location inside root."""
+    return path.resolve().is_relative_to(root.resolve())
