@@ -48,7 +48,7 @@ def sanitize_name(name: str) -> str:
     folder.
     """
     # Normalize the name to prevent hidden characters and path traversal through separators.
-    name = "".join(char for char in name if unicodedata.category(c) not in ("Cc", "Cf"))
+    name = "".join(char for char in name if unicodedata.category(char) not in ("Cc", "Cf"))
     name = re.sub(r"[/\\]", "_", name).strip()
 
     if name in ("", ".", ".."):
